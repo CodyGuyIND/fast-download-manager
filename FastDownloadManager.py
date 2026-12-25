@@ -7,6 +7,42 @@ from urllib.parse import urlparse, unquote
 
 CHUNK = 256 * 1024
 
+def _speak(text):
+    """Windows SAPI voice via PowerShell (built-in, no install)."""
+    try:
+        if sys.platform.startswith("win"):
+            import subprocess
+            ps = ("Add-Type -AssemblyName System.Speech; "
+                  "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  f"$s.Speak('{text}')")
+            subprocess.run(["powershell","-NoProfile","-Command",ps],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+            return
+    except Exception:
+        pass
+    try:  # fallback chime
+        import winsound
+        winsound.MessageBeep(winsound.MB_ICONASTERISK)
+    except Exception:
+        pass
+
+def _chime():
+    """Completion BGM chime: pleasant ascending tones (winsound, Windows)."""
+    try:
+        import winsound
+        for freq, dur in [(659,140),(784,140),(988,140),(1319,320)]:
+            winsound.Beep(freq, dur)
+    except Exception:
+        pass
+
+def announce(text, chime=False):
+    """Voice (+ optional chime) in background thread - UI never freezes."""
+    def run():
+        if chime: _chime()
+        _speak(text)
+    threading.Thread(target=run, daemon=True).start()
+
 def human(n):
     for u in ['B','KB','MB','GB','TB']:
         if n < 1024: return f"{n:.1f} {u}"
@@ -331,14 +367,29 @@ def run_gui():
         out=os.path.join(folder_var.get(),name)
         eng=DownloadEngine(url,out,int(conn_var.get()))
         engine[0]=eng; speed_hist.clear(); seg_hist.clear()
-        state.update(pct=0,done=0,total=0,speed=0,eta=None,msg="Connecting...")
+        state.update(pct=0,done=0,total=0,speed=0,eta=None,msg="Downloading started...")
+        announce("Downloading started")
+        root.after(100, lambda: messagebox.showinfo(
+            "Fast Download Manager", f"Downloading started\n{name}"))
         def work():
             try:
                 ok=eng.start()
-                state["msg"]=f"Done: {out}" if ok else f"Stopped / error: {eng.error or 'incomplete - resume available'}"
-                if ok: state["pct"]=100
+                if ok:
+                    state["pct"]=100; state["msg"]=f"Completed: {out}"
+                    announce("Downloading completed", chime=True)
+                    root.after(0, lambda: messagebox.showinfo(
+                        "Fast Download Manager", f"Completed\n{out}"))
+                else:
+                    err=eng.error or 'incomplete - resume available'
+                    state["msg"]=f"Stopped / error: {err}"
+                    announce("Download failed")
+                    root.after(0, lambda: messagebox.showerror(
+                        "Fast Download Manager", f"Download failed\n{err}"))
             except Exception as e:
                 state["msg"]=f"Download failed: {e}"
+                announce("Download failed")
+                root.after(0, lambda: messagebox.showerror(
+                    "Fast Download Manager", f"Download failed\n{e}"))
         threading.Thread(target=work,daemon=True).start()
 
     hud_button(300,682,180,46,"⬇ DOWNLOAD",start)

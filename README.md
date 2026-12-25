@@ -16,6 +16,9 @@ segmented download, pause/resume, speed + ETA, per-connection status.
 5. **Pause / Resume** kabhi bhi. App band karke dobara same URL + same folder se download karoge to
    `.part` file se wahi se resume hoga jaha ruka tha.
 6. Server Range support nahi karta to automatically single connection se download hoga.
+7. **Voice + popup:** download start par popup + voice "Downloading started", complete par
+   chime BGM + voice "Downloading completed" + "Completed" popup, error par error popup.
+   Windows ki built-in SAPI voice use hoti hai — kuch install nahi karna.
 
 ## Notes
 - Sirf wahi files download karo jinke rights tumhare paas hain.
