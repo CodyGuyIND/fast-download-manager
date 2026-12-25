@@ -244,19 +244,21 @@ def run_gui():
     txt(760,256,"PRESETS:",10,DIM)
     for pi,pv in enumerate((16,32,50,128)):
         px=838+pi*52; tag=f"preset_{pv}"
-        cv.create_polygon(angled(px,246,46,20,6),fill=PANEL2,outline=CYAN2,width=1,tags=tag)
-        cv.create_text(px+23,256,text=str(pv),font=("Consolas",10,"bold"),fill=CYAN,tags=tag)
-        cv.tag_bind(tag,"<Button-1>",lambda e,v=pv: conn_var.set(v))
-        cv.tag_bind(tag,"<Enter>",lambda e:cv.configure(cursor="hand2"))
-        cv.tag_bind(tag,"<Leave>",lambda e:cv.configure(cursor=""))
+        pb=tk.Button(root,text=str(pv),command=lambda v=pv: conn_var.set(v),
+                     bg=PANEL2,fg=CYAN,activebackground="#123a52",
+                     relief="solid",bd=1,font=("Consolas",10,"bold"),cursor="hand2")
+        cv.create_window(px,246,window=pb,width=46,height=20,anchor="nw")
 
     def hud_button(x,y,w,h,label,cmd,accent=CYAN):
-        tag=f"btn_{label}"
-        cv.create_polygon(angled(x,y,w,h,12),fill=PANEL2,outline=accent,width=2,tags=tag)
-        cv.create_text(x+w/2,y+h/2,text=label,font=("Consolas",14,"bold"),fill=accent,tags=tag)
-        cv.tag_bind(tag,"<Button-1>",lambda e:cmd())
-        cv.tag_bind(tag,"<Enter>",lambda e:cv.configure(cursor="hand2"))
-        cv.tag_bind(tag,"<Leave>",lambda e:cv.configure(cursor=""))
+        # Real tk.Button overlay: canvas tag_bind broke on labels with
+        # spaces/emoji (tag split) and clicks were unreliable on Windows.
+        btn=tk.Button(root,text=label,command=cmd,bg=PANEL2,fg=accent,
+                      activebackground="#123a52",activeforeground=WHITE,
+                      relief="solid",bd=2,font=("Consolas",14,"bold"),
+                      cursor="hand2",highlightthickness=1,
+                      highlightbackground=accent,highlightcolor=accent)
+        cv.create_window(x,y,window=btn,width=w,height=h,anchor="nw")
+        return btn
     hud_button(618,215,124,34,"BROWSE",lambda: folder_var.set(filedialog.askdirectory() or folder_var.get()))
 
     def draw_dynamic():
@@ -343,6 +345,11 @@ def run_gui():
     hud_button(500,682,160,46,"❚❚ PAUSE",lambda: engine[0] and engine[0].pause())
     hud_button(680,682,170,46,"▶ RESUME",lambda: engine[0] and engine[0].resume())
     hud_button(870,682,160,46,"✕ CANCEL",lambda: engine[0] and engine[0].cancel(),RED)
+    root.bind("<Return>",lambda e:start())
+    url_e.bind("<Return>",lambda e:start())
+    # fit smaller laptop screens: scale window down if needed
+    sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+    if sh<820: root.geometry(f"{W}x{min(H,sh-60)}")
     draw_dynamic(); tick()
     root.mainloop()
 
