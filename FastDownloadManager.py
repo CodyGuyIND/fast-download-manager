@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fast Download Manager - IDM-like segmented downloader (stdlib only).
-16 parallel connections default, Range requests, pause/resume.
+16 parallel connections default (up to 128), Range requests, pause/resume.
 """
 import os, sys, json, time, threading, urllib.request, urllib.error
 from urllib.parse import urlparse, unquote
@@ -30,7 +30,7 @@ class DownloadEngine:
     """Core engine, usable headless (no GUI)."""
     def __init__(self, url, out_path, connections=16, on_progress=None):
         self.url, self.out_path = url, out_path
-        self.connections = max(1, min(32, int(connections)))
+        self.connections = max(1, min(128, int(connections)))
         self.on_progress = on_progress
         self.segments = []; self.total = None; self.range_ok = False
         self.paused = threading.Event(); self.paused.set()  # set = running
@@ -82,7 +82,7 @@ class DownloadEngine:
                 pass
         n = self.connections if (self.range_ok and self.total) else 1
         if self.total:
-            n = min(n, max(1, self.total // (512*1024)))  # avoid tiny segments
+            n = min(n, max(1, self.total // (64*1024)))  # avoid tiny segments
             seg_size = self.total // n
             self.segments = []
             for i in range(n):
@@ -236,11 +236,19 @@ def run_gui():
     cv.create_window(168,232,window=fold_e,width=430,height=34,anchor="w")
     conn_var=tk.IntVar(value=16)
     txt(760,232,"CONNECTIONS:",13,WHITE)
-    conn_e=tk.Spinbox(root,from_=1,to=32,textvariable=conn_var,width=4,bg=PANEL2,fg=WHITE,
+    conn_e=tk.Spinbox(root,from_=1,to=128,textvariable=conn_var,width=4,bg=PANEL2,fg=WHITE,
                       buttonbackground=PANEL2,relief="flat",font=("Consolas",13,"bold"),
                       highlightthickness=1,highlightbackground=CYAN2)
     cv.create_window(905,232,window=conn_e,width=64,height=34,anchor="w")
     txt(990,232,"STREAM MATRIX",13,DIM)
+    txt(760,256,"PRESETS:",10,DIM)
+    for pi,pv in enumerate((16,32,50,128)):
+        px=838+pi*52; tag=f"preset_{pv}"
+        cv.create_polygon(angled(px,246,46,20,6),fill=PANEL2,outline=CYAN2,width=1,tags=tag)
+        cv.create_text(px+23,256,text=str(pv),font=("Consolas",10,"bold"),fill=CYAN,tags=tag)
+        cv.tag_bind(tag,"<Button-1>",lambda e,v=pv: conn_var.set(v))
+        cv.tag_bind(tag,"<Enter>",lambda e:cv.configure(cursor="hand2"))
+        cv.tag_bind(tag,"<Leave>",lambda e:cv.configure(cursor=""))
 
     def hud_button(x,y,w,h,label,cmd,accent=CYAN):
         tag=f"btn_{label}"
@@ -274,7 +282,7 @@ def run_gui():
         rows=8
         for i in range(16):
             col=i//rows; row=i%rows
-            x=64+col*596; y=cy0+16+row*32
+            x=64+col*596; y=cy0+12+row*29
             if i<len(segs):
                 s=segs[i]; sp=100*s.done/s.size if s.size>0 else 0
                 st={"downloading":"ACTIVE","done":"DONE","error":"ERROR","waiting":"WAIT","paused":"PAUSED"}.get(s.status,s.status.upper())
@@ -282,17 +290,25 @@ def run_gui():
                 mb=human(s.done)
             else:
                 sp=0; st="IDLE"; colr=DIM; mb="0 B"
-            cv.create_rectangle(x,y,x+576,y+27,fill="#081827",outline="#123a52",tags="dyn")
-            cv.create_rectangle(x,y,x+4,y+27,fill=colr,outline="",tags="dyn")
-            txt(x+12,y+14,f"CONN {i+1:02d}:",11,WHITE,tags="dyn")
-            txt(x+92,y+14,st,11,colr,True,tags="dyn")
-            txt(x+168,y+14,f"{sp:.1f}%",11,WHITE,tags="dyn")
-            txt(x+232,y+14,mb,11,WHITE,tags="dyn")
+            cv.create_rectangle(x,y,x+576,y+24,fill="#081827",outline="#123a52",tags="dyn")
+            cv.create_rectangle(x,y,x+4,y+24,fill=colr,outline="",tags="dyn")
+            txt(x+12,y+12,f"CONN {i+1:02d}:",11,WHITE,tags="dyn")
+            txt(x+92,y+12,st,11,colr,True,tags="dyn")
+            txt(x+168,y+12,f"{sp:.1f}%",11,WHITE,tags="dyn")
+            txt(x+232,y+12,mb,11,WHITE,tags="dyn")
             # mini segmented bar
             for b in range(18):
                 c=CYAN if b<18*sp/100 else "#14344c"
-                cv.create_rectangle(x+320+b*7,y+8,x+320+(b+1)*7-2,y+19,fill=c,outline="",tags="dyn")
-            spark(x+462,y+4,100,20,seg_hist.get(i,[0,0])[-24:],CYAN,tags="dyn")
+                cv.create_rectangle(x+320+b*7,y+6,x+320+(b+1)*7-2,y+17,fill=c,outline="",tags="dyn")
+            spark(x+462,y+3,100,18,seg_hist.get(i,[0,0])[-24:],CYAN,tags="dyn")
+        if len(segs)>16:
+            rest=segs[16:]
+            r_done=sum(1 for s in rest if s.status=="done")
+            r_act=sum(1 for s in rest if s.status=="downloading")
+            r_err=sum(1 for s in rest if s.status=="error")
+            r_bytes=sum(s.done for s in rest); r_size=sum(max(0,s.size) for s in rest)
+            r_pct=100*r_bytes/r_size if r_size else 0
+            txt(64,cy0+256,f"+ {len(rest)} MORE CONNECTIONS (17-{len(segs)}):  {r_act} ACTIVE  {r_done} DONE  {r_err} ERROR  |  {r_pct:.1f}%  {human(r_bytes)}",11,CYAN,True,tags="dyn")
         txt(56,H-24,state.get("msg","Ready. Paste a URL and click DOWNLOAD."),11,DIM,tags="dyn")
 
     def tick():
